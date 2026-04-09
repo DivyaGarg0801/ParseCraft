@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Compiler Parser Simulator</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Compiler Parser Simulator</h1>
+      <p>Interactive LL(1) and LR(1) parser visualization.</p>
+    </div>
+    <div class="top-actions">
+      <button id="loadExampleBtn">Load Example</button>
+      <button id="exportJsonBtn">Export Tables JSON</button>
+      <button id="toggleThemeBtn">Dark Mode</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel left-panel">
+      <h2>Grammar Input</h2>
+      <textarea id="grammarInput" spellcheck="false" placeholder="Enter CFG here..."></textarea>
+      <div class="input-row">
+        <button id="parseGrammarBtn">Parse Grammar</button>
+        <button id="computeAllBtn">Compute All</button>
+      </div>
+
+      <div class="section-card">
+        <h3>Parse String</h3>
+        <input id="inputString" placeholder="id + id * id" />
+        <div class="input-row">
+          <button id="runLl1Btn">Run LL(1)</button>
+          <button id="runLr1Btn">Run LR(1)</button>
+        </div>
+      </div>
+
+      <div class="section-card" id="messageBox">
+        <h3>Status</h3>
+        <div id="statusOutput">Grammar and parser ready.</div>
+      </div>
+    </section>
+
+    <section class="panel middle-panel">
+      <div class="tabs">
+        <button class="tab-button active" data-tab="firstFollowTab">FIRST / FOLLOW</button>
+        <button class="tab-button" data-tab="ll1Tab">LL(1)</button>
+        <button class="tab-button" data-tab="lr1Tab">LR(1)</button>
+      </div>
+
+      <div class="tab-content active" id="firstFollowTab">
+        <h2>FIRST / FOLLOW</h2>
+        <div class="split">
+          <div>
+            <h3>FIRST Sets</h3>
+            <div id="firstTables"></div>
+          </div>
+          <div>
+            <h3>FOLLOW Sets</h3>
+            <div id="followTables"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-content" id="ll1Tab">
+        <h2>LL(1) Table</h2>
+        <div id="ll1Conflict"></div>
+        <div id="ll1Table"></div>
+      </div>
+
+      <div class="tab-content" id="lr1Tab">
+        <h2>LR(1) States & Table</h2>
+        <div id="lr1Conflict"></div>
+        <div id="lr1States"></div>
+        <div id="lr1Table"></div>
+      </div>
+    </section>
+
+    <section class="panel right-panel">
+      <h2>Simulation</h2>
+      <div class="section-card">
+        <div class="input-row">
+          <button id="nextStepBtn">Next Step</button>
+          <button id="resetStepBtn">Reset</button>
+        </div>
+      </div>
+      <div class="section-card">
+        <h3>Execution Trace</h3>
+        <div id="traceOutput"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="uiHandler.js"></script>
+</body>
+</html>
