@@ -54,11 +54,11 @@ export function computeFollow(grammar, firstSets) {
         const tailFirst = computeFirstOfSequence(tail, grammar, firstSets);
         const initialSize = follow[symbol].size;
         for (const terminal of tailFirst) {
-          if (terminal !== 'ε') {
+          if (terminal !== '~') {
             follow[symbol].add(terminal);
           }
         }
-        if (tailFirst.has('ε') || tail.length === 0) {
+        if (tailFirst.has('~') || tail.length === 0) {
           for (const terminal of follow[lhs]) {
             follow[symbol].add(terminal);
           }
@@ -80,12 +80,12 @@ export function computeFollow(grammar, firstSets) {
 export function computeFirstOfSequence(symbols, grammar, firstSets) {
   const result = new Set();
   if (symbols.length === 0) {
-    result.add('ε');
+    result.add('~');
     return result;
   }
   for (const symbol of symbols) {
-    if (symbol === 'ε') {
-      result.add('ε');
+    if (symbol === '~') {
+      result.add('~');
       break;
     }
     if (!grammar.nonTerminals.includes(symbol)) {
@@ -94,23 +94,23 @@ export function computeFirstOfSequence(symbols, grammar, firstSets) {
     }
     const symbolFirst = new Set(firstSets[symbol] || []);
     for (const token of symbolFirst) {
-      if (token !== 'ε') {
+      if (token !== '~') {
         result.add(token);
       }
     }
-    if (!symbolFirst.has('ε')) {
+    if (!symbolFirst.has('~')) {
       break;
     }
   }
   const hasEpsilon = sym => {
     const set = firstSets[sym];
     if (set instanceof Set) {
-      return set.has('ε');
+      return set.has('~');
     }
-    return Array.isArray(set) ? set.includes('ε') : false;
+    return Array.isArray(set) ? set.includes('~') : false;
   };
-  if (symbols.every(sym => sym === 'ε' || (grammar.nonTerminals.includes(sym) && hasEpsilon(sym)))) {
-    result.add('ε');
+  if (symbols.every(sym => sym === '~' || (grammar.nonTerminals.includes(sym) && hasEpsilon(sym)))) {
+    result.add('~');
   }
   return result;
 }

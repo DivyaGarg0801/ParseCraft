@@ -199,3 +199,119 @@ body.dark th {
     grid-template-columns: 1fr;
   }
 }
+
+/* Grammar Error Analysis Styles */
+.error-analysis-container,
+.corrected-grammar-container {
+  margin: 1rem 0;
+  padding: 1rem;
+  border-radius: 0.5rem;
+}
+
+.status-error,
+.status-success,
+.status-warning {
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  margin: 0.5rem 0;
+  border-left: 4px solid;
+}
+
+.status-error {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+.status-success {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #15803d;
+}
+
+.status-warning {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+body.dark .status-error {
+  background: #7f1d1d;
+  color: #fecaca;
+}
+
+body.dark .status-success {
+  background: #15803d;
+  color: #dcfce7;
+}
+
+body.dark .status-warning {
+  background: #78350f;
+  color: #fcd34d;
+}
+
+.error-analysis-container pre,
+.corrected-grammar-container pre {
+  background: rgba(0, 0, 0, 0.05);
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+body.dark .error-analysis-container pre,
+body.dark .corrected-grammar-container pre {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.corrected-grammar-text {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.error-analysis-container button,
+.corrected-grammar-container button {
+  padding: 0.6rem 1rem;
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  transition: opacity 0.2s ease;
+}
+
+.error-analysis-container button:hover,
+.corrected-grammar-container button:hover {
+  opacity: 0.9;
+}
+
+.error-analysis-container hr {
+  border: none;
+  border-top: 2px solid var(--border);
+  margin: 1rem 0;
+}
+
+/* LR(1) Graph Visualization Styles */
+#graphContainer {
+  margin: 1rem 0;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+#graphContainer h3 {
+  margin-top: 0;
+  color: var(--text);
+}
+
+#cy {
+  width: 100%;
+  height: 400px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  display: block;
+}

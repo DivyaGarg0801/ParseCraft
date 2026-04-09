@@ -35,6 +35,7 @@ function closure(items, grammar, firstSets) {
     const lookaheads = computeFirstOfSequence(beta, grammar, firstSets);
     for (const production of grammar.productionsList.filter(p => p.lhs === nextSymbol)) {
       for (const lookahead of lookaheads) {
+        if (lookahead === '~') continue;  // Skip epsilon as lookahead
         const newItem = { lhs: nextSymbol, rhs: production.rhs, dot: 0, lookahead };
         const key = itemKey(newItem);
         if (!result.has(key)) {
@@ -96,7 +97,8 @@ export function constructLR1States(grammar, firstSets) {
 }
 
 export function buildLR1Table(grammar) {
-  const { states, transitions, augmented, firstSets } = constructLR1States(grammar);
+  const grammarFirstSets = computeFirst(grammar);
+  const { states, transitions, augmented, firstSets } = constructLR1States(grammar, grammarFirstSets);
   const action = [];
   const gotoTable = [];
   const conflicts = [];
@@ -170,7 +172,7 @@ export function parseLR1(grammar, table, inputTokens) {
       continue;
     }
     if (action.type === 'reduce') {
-      const rhsLength = action.production.rhs[0] === 'ε' ? 0 : action.production.rhs.length;
+      const rhsLength = action.production.rhs[0] === '~' ? 0 : action.production.rhs.length;
       for (let i = 0; i < rhsLength * 2; i += 1) {
         stack.pop();
       }
@@ -217,4 +219,85 @@ function computeFirst(grammar) {
   const firstSets = {};
   grammar.nonTerminals.forEach(nt => { firstSets[nt] = Array.from(first[nt]).sort(); });
   return firstSets;
+}
+
+/**
+ * Explains LR(1) conflicts in human-readable terms
+ * @param {Array} conflicts - List of conflicts from buildLR1Table
+ * @returns {Array} Detailed explanations of each conflict
+ */
+export function explainLR1Conflicts(conflicts) {
+  return conflicts.map(conflict => {
+    const explanation = {
+      state: conflict.stateIndex,
+      lookahead: conflict.lookahead,
+      type: null,
+      explanation: '',
+      suggestion: ''
+    };
+
+    // Determine conflict type and explain
+    if (conflict.existing && conflict.existing.type === 'shift' && conflict.reduceAction && conflict.reduceAction.type === 'reduce') {
+      explanation.type = 'shift-reduce';
+      explanation.explanation = 
+        `In state ${conflict.stateIndex}, when lookahead is '${conflict.lookahead}': ` +
+        `the parser can either SHIFT (move to state ${conflict.existing.target}) or ` +
+        `REDUCE by rule ${conflict.reduceAction.production.lhs} → ${conflict.reduceAction.production.rhs.join(' ')}. ` +
+        `This creates ambiguity in how to proceed with parsing.`;
+      explanation.suggestion = 
+        `Shift-reduce conflicts can often be resolved by: (1) adjusting operator precedence, ` +
+        `(2) using left/right associativity, or (3) refactoring the grammar to be unambiguous.`;
+    } else if (conflict.existing && conflict.existing.type === 'reduce' && conflict.reduceAction && conflict.reduceAction.type === 'reduce') {
+      explanation.type = 'reduce-reduce';
+      explanation.explanation = 
+        `In state ${conflict.stateIndex}, when lookahead is '${conflict.lookahead}': ` +
+        `the parser can reduce by either rule ` +
+        `${conflict.existing.production.lhs} → ${conflict.existing.production.rhs.join(' ')} or ` +
+        `${conflict.reduceAction.production.lhs} → ${conflict.reduceAction.production.rhs.join(' ')}. ` +
+        `The parser cannot determine which production to use.`;
+      explanation.suggestion = 
+        `Reduce-reduce conflicts indicate significant grammar ambiguity. Consider: (1) restructuring productions ` +
+        `to be more deterministic, (2) using different non-terminals, or (3) eliminating ambiguous alternatives.`;
+    } else {
+      explanation.type = 'unknown';
+      explanation.explanation = `Conflict in state ${conflict.stateIndex} with lookahead '${conflict.lookahead}'.`;
+      explanation.suggestion = 'Review the grammar and consider refactoring for clarity.';
+    }
+
+    return explanation;
+  });
+}
+
+/**
+ * Analyzes an LR(1) grammar for conflicts and issues
+ * Returns detailed conflict information and suggestions
+ * @param {Object} grammar - The grammar to analyze
+ * @returns {Object} Analysis result with conflict information and explanations
+ */
+export function analyzeGrammarLR1(grammar) {
+  const lr1Result = buildLR1Table(grammar);
+  const hasConflicts = lr1Result.conflicts && lr1Result.conflicts.length > 0;
+  const conflictExplanations = hasConflicts ? explainLR1Conflicts(lr1Result.conflicts) : [];
+
+  let message = '';
+  if (hasConflicts) {
+    const shiftReduceCount = conflictExplanations.filter(c => c.type === 'shift-reduce').length;
+    const reduceReduceCount = conflictExplanations.filter(c => c.type === 'reduce-reduce').length;
+    message = `LR(1) Grammar has ${lr1Result.conflicts.length} conflict(s): ${shiftReduceCount} shift-reduce, ${reduceReduceCount} reduce-reduce.`;
+  } else {
+    message = 'LR(1) Grammar is conflict-free and suitable for LR(1) parsing.';
+  }
+
+  return {
+    hasConflicts,
+    conflictCount: lr1Result.conflicts ? lr1Result.conflicts.length : 0,
+    conflicts: lr1Result.conflicts || [],
+    conflictExplanations,
+    message,
+    summary: {
+      shiftReduceCount: conflictExplanations.filter(c => c.type === 'shift-reduce').length,
+      reduceReduceCount: conflictExplanations.filter(c => c.type === 'reduce-reduce').length,
+      unknownCount: conflictExplanations.filter(c => c.type === 'unknown').length
+    }
+  };
 }

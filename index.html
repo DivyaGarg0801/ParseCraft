@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Compiler Parser Simulator</title>
   <link rel="stylesheet" href="styles.css" />
+  <!-- Cytoscape.js for LR(1) graph visualization -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
 </head>
 <body>
   <header>
@@ -73,6 +75,11 @@
       <div class="tab-content" id="lr1Tab">
         <h2>LR(1) States & Table</h2>
         <div id="lr1Conflict"></div>
+        <!-- Graph visualization area -->
+        <div id="graphContainer" style="display: none;">
+          <h3>Canonical Collection (State Diagram)</h3>
+          <div id="cy"></div>
+        </div>
         <div id="lr1States"></div>
         <div id="lr1Table"></div>
       </div>

@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LR(1) Parser - Canonical Collection Visualizer</title>
+  
+  <!-- Cytoscape.js library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+  
+  <!-- Cytoscape Layout Extensions -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape-breadthfirst/2.3.0/cytoscape-breadthfirst.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape-grid/2.0.0/cytoscape-grid.min.js"></script>
+  
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #f5f5f5;
+      overflow: hidden;
+    }
+
+    .container {
+      display: flex;
+      height: 100vh;
+    }
+
+    .graph-container {
+      flex: 1;
+      background: white;
+      position: relative;
+      box-shadow: 2px 0 5px rgba(0,0,0,0.1);
+    }
+
+    #cy {
+      width: 100%;
+      height: 100%;
+    }
+
+    .sidebar {
+      width: 350px;
+      background: white;
+      border-left: 1px solid #ddd;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sidebar-header {
+      padding: 20px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      font-size: 18px;
+      font-weight: 600;
+      border-bottom: 2px solid #667eea;
+    }
+
+    .sidebar-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0;
+    }
+
+    .items-panel {
+      padding: 20px;
+    }
+
+    .state-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #333;
+      margin-bottom: 15px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid #667eea;
+    }
+
+    .item {
+      background: #f8f9fa;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      border-left: 3px solid #667eea;
+      border-radius: 4px;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #222;
+      word-break: break-all;
+    }
+
+    .item:hover {
+      background: #e8eaf6;
+    }
+
+    .empty-state {
+      padding: 40px 20px;
+      text-align: center;
+      color: #999;
+    }
+
+    .empty-state p {
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .controls {
+      padding: 15px 20px;
+      background: #f8f9fa;
+      border-top: 1px solid #ddd;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 8px 15px;
+      background: #667eea;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: all 0.3s ease;
+    }
+
+    .btn:hover {
+      background: #764ba2;
+      transform: translateY(-2px);
+      box-shadow: 0 2px 8px rgba(102, 126, 234, 0.4);
+    }
+
+    .btn:active {
+      transform: translateY(0);
+    }
+
+    .stats {
+      padding: 15px 20px;
+      background: #f0f4ff;
+      border-top: 1px solid #ddd;
+      font-size: 12px;
+      color: #666;
+      line-height: 1.6;
+    }
+
+    .stats-item {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 5px;
+    }
+
+    .stats-label {
+      font-weight: 500;
+    }
+
+    .stats-value {
+      color: #667eea;
+      font-weight: 600;
+    }
+
+    /* Cytoscape Node Styling */
+    .cy-container {
+      background: linear-gradient(135deg, #f5f7fa 0%, #f0f4ff 100%);
+    }
+
+    @media (max-width: 768px) {
+      .container {
+        flex-direction: column;
+      }
+
+      .sidebar {
+        width: 100%;
+        max-height: 40vh;
+        border-left: none;
+        border-top: 1px solid #ddd;
+      }
+
+      .graph-container {
+        flex: 1;
+      }
+    }
+
+    /* Scrollbar styling */
+    .sidebar-content::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .sidebar-content::-webkit-scrollbar-track {
+      background: #f1f1f1;
+    }
+
+    .sidebar-content::-webkit-scrollbar-thumb {
+      background: #667eea;
+      border-radius: 3px;
+    }
+
+    .sidebar-content::-webkit-scrollbar-thumb:hover {
+      background: #764ba2;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="graph-container">
+      <div id="cy"></div>
+    </div>
+
+    <div class="sidebar">
+      <div class="sidebar-header">LR(1) Parser States</div>
+      
+      <div class="sidebar-content">
+        <div id="itemsPanel" class="items-panel">
+          <div class="empty-state">
+            <p>👈 Click on a state node to view its LR(1) items</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn" onclick="fitGraph()">Fit View</button>
+        <button class="btn" onclick="resetZoom()">Reset Zoom</button>
+        <button class="btn" onclick="relayoutGraph()">Relayout</button>
+      </div>
+
+      <div class="stats">
+        <div class="stats-item">
+          <span class="stats-label">States:</span>
+          <span class="stats-value" id="statCount">0</span>
+        </div>
+        <div class="stats-item">
+          <span class="stats-label">Transitions:</span>
+          <span class="stats-value" id="transCount">0</span>
+        </div>
+        <div class="stats-item">
+          <span class="stats-label">Selected:</span>
+          <span class="stats-value" id="selectedState">None</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Convert LR(1) parser states and transitions into Cytoscape elements
+     * @param {Array} states - Array of LR(1) item sets
+     * @param {Object} transitions - Object mapping "stateId,symbol" to targetStateId
+     * @returns {Object} { nodes, edges }
+     */
+    function convertToGraphElements(states, transitions) {
+      // Create nodes for each state
+      const nodes = states.map((state, index) => ({
+        data: {
+          id: String(index),
+          label: `State ${index}`,
+          items: state // Store items in node data for later access
+        }
+      }));
+
+      // Create edges from transitions
+      const edges = [];
+      const addedEdges = new Set(); // Prevent duplicate edges
+
+      for (const [key, targetState] of Object.entries(transitions)) {
+        // key format: "sourceState,symbol"
+        const [sourceState, symbol] = key.split(',');
+        const edgeId = `${sourceState}-${symbol}-${targetState}`;
+
+        if (!addedEdges.has(edgeId)) {
+          edges.push({
+            data: {
+              id: edgeId,
+              source: sourceState,
+              target: targetState,
+              label: symbol
+            }
+          });
+          addedEdges.add(edgeId);
+        }
+      }
+
+      return { nodes, edges };
+    }
+
+    /**
+     * Format an LR(1) item for display
+     * Format: LHS → RHS_before_dot • RHS_after_dot , lookahead
+     * @param {Object} item - LR(1) item object
+     * @returns {string} Formatted item string
+     */
+    function formatLR1Item(item) {
+      const lhs = item.lhs || '?';
+      const rhs = item.rhs || [];
+      const dot = item.dot || 0;
+      const lookahead = item.lookahead || '$';
+
+      // Split RHS at the dot position
+      const before = rhs.slice(0, dot).join(' ');
+      const after = rhs.slice(dot).join(' ');
+
+      // Handle epsilon production
+      const beforePart = before === '' ? '' : before + ' ';
+      const afterPart = after === '' ? '~' : after;
+
+      return `${lhs} → ${beforePart}• ${afterPart} , ${lookahead}`;
+    }
+
+    /**
+     * Display items for a selected state in the sidebar
+     * @param {Array} items - Array of LR(1) items
+     * @param {number} stateNum - State number
+     */
+    function displayStateItems(items, stateNum) {
+      const panel = document.getElementById('itemsPanel');
+      
+      if (!items || items.length === 0) {
+        panel.innerHTML = '<div class="empty-state"><p>No items in this state</p></div>';
+        return;
+      }
+
+      let html = `<div class="state-title">State ${stateNum}</div>`;
+      
+      items.forEach(item => {
+        const formatted = formatLR1Item(item);
+        html += `<div class="item">${formatted}</div>`;
+      });
+
+      panel.innerHTML = html;
+      document.getElementById('selectedState').textContent = stateNum;
+    }
+
+    /**
+     * Initialize Cytoscape graph with LR(1) data
+     * @param {Array} states - Array of LR(1) item sets
+     * @param {Object} transitions - Object mapping "stateId,symbol" to targetStateId
+     */
+    function initializeGraph(states, transitions) {
+      const { nodes, edges } = convertToGraphElements(states, transitions);
+
+      // Initialize Cytoscape
+      const cy = cytoscape({
+        container: document.getElementById('cy'),
+        elements: [...nodes, ...edges],
+        
+        style: [
+          // Node styling
+          {
+            selector: 'node',
+            style: {
+              'content': 'data(label)',
+              'background-color': '#667eea',
+              'text-valign': 'center',
+              'text-halign': 'center',
+              'color': '#fff',
+              'font-size': '14px',
+              'font-weight': 'bold',
+              'width': '60px',
+              'height': '60px',
+              'border-width': '2px',
+              'border-color': '#764ba2',
+              'padding': '10px'
+            }
+          },
+          // Selected node styling
+          {
+            selector: 'node:selected',
+            style: {
+              'background-color': '#764ba2',
+              'border-color': '#fff',
+              'border-width': '3px',
+              'box-shadow': '0 0 0 3px #667eea'
+            }
+          },
+          // Hover effect
+          {
+            selector: 'node:hover',
+            style: {
+              'background-color': '#764ba2',
+              'cursor': 'pointer'
+            }
+          },
+          // Edge styling
+          {
+            selector: 'edge',
+            style: {
+              'source-arrow-shape': 'triangle',
+              'source-arrow-color': '#999',
+              'line-color': '#bbb',
+              'target-arrow-color': '#999',
+              'arrow-scale': 1.5,
+              'width': '2px',
+              'content': 'data(label)',
+              'text-background-color': '#fff',
+              'text-background-padding': '3px',
+              'text-background-opacity': 0.9,
+              'font-size': '12px',
+              'color': '#666',
+              'font-weight': 'bold',
+              'text-valign': 'center',
+              'text-halign': 'center',
+              'curve-style': 'bezier',
+              'edge-distances': 'node-position'
+            }
+          },
+          // Selected edge styling
+          {
+            selector: 'edge:selected',
+            style: {
+              'line-color': '#667eea',
+              'target-arrow-color': '#667eea',
+              'width': '3px'
+            }
+          }
+        ],
+
+        // Layout configuration
+        layout: {
+          name: 'breadthfirst',
+          directed: true,
+          roots: ['0'],
+          spacingFactor: 1.5,
+          animate: true,
+          animationDuration: 500
+        }
+      });
+
+      // Enable zoom and pan
+      cy.userZoomingEnabled(true);
+      cy.userPanningEnabled(true);
+      cy.boxSelectionEnabled(true);
+
+      // Node click event - display items
+      cy.on('tap', 'node', function(evt) {
+        const node = evt.target;
+        const stateNum = node.id();
+        const items = node.data('items');
+        displayStateItems(items, stateNum);
+      });
+
+      // Deselect on background click
+      cy.on('tap', function(evt) {
+        if (evt.target === cy) {
+          cy.elements().unselect();
+          document.getElementById('itemsPanel').innerHTML = 
+            '<div class="empty-state"><p>👈 Click on a state node to view its LR(1) items</p></div>';
+          document.getElementById('selectedState').textContent = 'None';
+        }
+      });
+
+      // Make nodes draggable
+      cy.elements().draggable(true);
+
+      // Update statistics
+      document.getElementById('statCount').textContent = nodes.length;
+      document.getElementById('transCount').textContent = edges.length;
+
+      // Store cy instance globally for control functions
+      window.cy = cy;
+    }
+
+    /**
+     * Fit the entire graph into view
+     */
+    function fitGraph() {
+      window.cy.fit();
+    }
+
+    /**
+     * Reset zoom to 100%
+     */
+    function resetZoom() {
+      window.cy.zoom(1);
+      window.cy.pan({ x: 0, y: 0 });
+    }
+
+    /**
+     * Relayout the graph
+     */
+    function relayoutGraph() {
+      const cy = window.cy;
+      cy.layout({
+        name: 'breadthfirst',
+        directed: true,
+        roots: ['0'],
+        spacingFactor: 1.5,
+        animate: true,
+        animationDuration: 500
+      }).run();
+    }
+
+    /**
+     * MAIN: Load your parser data here
+     */
+    function loadParserData() {
+      // ===== REPLACE THIS WITH YOUR DATA =====
+      // Example data - replace with actual output from your parser
+      const states = [
+        [
+          { lhs: "S'", rhs: ['S'], dot: 0, lookahead: '$' },
+          { lhs: 'S', rhs: ['A', 'B', 'C', 'D'], dot: 0, lookahead: '$' }
+        ],
+        [
+          { lhs: "S'", rhs: ['S'], dot: 1, lookahead: '$' }
+        ],
+        [
+          { lhs: 'S', rhs: ['A', 'B', 'C', 'D'], dot: 1, lookahead: '$' },
+          { lhs: 'A', rhs: ['b'], dot: 0, lookahead: 'c' },
+          { lhs: 'A', rhs: ['~'], dot: 0, lookahead: 'c' }
+        ],
+        [
+          { lhs: 'A', rhs: ['b'], dot: 1, lookahead: 'c' }
+        ],
+        [
+          { lhs: 'S', rhs: ['A', 'B', 'C', 'D'], dot: 2, lookahead: '$' },
+          { lhs: 'B', rhs: ['c'], dot: 0, lookahead: 'e' }
+        ],
+        [
+          { lhs: 'B', rhs: ['c'], dot: 1, lookahead: 'e' }
+        ],
+        [
+          { lhs: 'S', rhs: ['A', 'B', 'C', 'D'], dot: 3, lookahead: '$' },
+          { lhs: 'C', rhs: ['e'], dot: 0, lookahead: 'e' }
+        ],
+        [
+          { lhs: 'C', rhs: ['e'], dot: 1, lookahead: 'e' }
+        ],
+        [
+          { lhs: 'S', rhs: ['A', 'B', 'C', 'D'], dot: 4, lookahead: '$' },
+          { lhs: 'D', rhs: ['e'], dot: 0, lookahead: '$' }
+        ],
+        [
+          { lhs: 'D', rhs: ['e'], dot: 1, lookahead: '$' }
+        ]
+      ];
+
+      const transitions = {
+        '0,S': 1,
+        '0,A': 2,
+        '2,b': 3,
+        '2,c': 5,
+        '0,b': 3,
+        '2,B': 4,
+        '4,c': 5,
+        '4,C': 6,
+        '6,e': 7,
+        '4,D': 8,
+        '8,e': 9
+      };
+      // ===== END OF EXAMPLE DATA =====
+
+      // Initialize the graph
+      initializeGraph(states, transitions);
+    }
+
+    // Load data when page is ready
+    document.addEventListener('DOMContentLoaded', loadParserData);
+  </script>
+</body>
+</html>

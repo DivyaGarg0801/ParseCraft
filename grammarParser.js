@@ -24,11 +24,11 @@ export function parseGrammar(grammarText) {
     nonTerminals.add(lhs);
     const alternatives = rhsText.split('|').map(part => part.trim());
     for (const alternative of alternatives) {
-      const symbols = alternative === 'ε' || alternative.toLowerCase() === 'eps' || alternative === ''
-        ? ['ε']
+      const symbols = alternative === '~' || alternative.toLowerCase() === 'eps' || alternative === ''
+        ? ['~']
         : alternative.split(/\s+/).filter(Boolean);
       if (symbols.length === 0) {
-        symbols.push('ε');
+        symbols.push('~');
       }
       productionsList.push({ lhs, rhs: symbols });
     }
@@ -45,7 +45,7 @@ export function parseGrammar(grammarText) {
   const terminals = new Set();
   for (const { rhs } of productionsList) {
     for (const symbol of rhs) {
-      if (symbol === 'ε') {
+      if (symbol === 'ε' || symbol === '~') {
         continue;
       }
       if (!nonTerminals.has(symbol)) {
@@ -64,9 +64,18 @@ export function parseGrammar(grammarText) {
   };
 }
 
-export function tokenizeInput(inputText) {
-  return inputText
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+export function tokenizeInput(inputText, grammar = null) {
+  const trimmed = inputText.trim();
+  if (!trimmed) return [];
+  
+  // If grammar is provided and has multi-character terminals, use space-based tokenization
+  if (grammar && grammar.terminals.some(t => t.length > 1)) {
+    return trimmed
+      .replace(/([+\-*()[\]{}|])/g, ' $1 ')
+      .split(/\s+/)
+      .filter(Boolean);
+  }
+  
+  // Otherwise, remove all whitespace and split into individual characters
+  return trimmed.replace(/\s+/g, '').split('');
 }

@@ -1,7 +1,7 @@
 import { parseGrammar, tokenizeInput } from './grammarParser.js';
 import { computeFirst, computeFollow } from './firstFollow.js';
-import { buildLL1Table, parseLL1 } from './ll1Parser.js';
-import { buildLR1Table, parseLR1 } from './lr1Parser.js';
+import { buildLL1Table, parseLL1, detectLeftRecursion, detectLeftFactoring, eliminateLeftRecursion, applyLeftFactoring, analyzeGrammarLL1, suggestFixesLL1 } from './ll1Parser.js';
+import { buildLR1Table, parseLR1, analyzeGrammarLR1, explainLR1Conflicts, constructLR1States } from './lr1Parser.js';
 
 const elements = {
   grammarInput: document.getElementById('grammarInput'),
@@ -40,9 +40,9 @@ const appState = {
 };
 
 const exampleGrammar = `E -> T E'
-E' -> + T E' | ε
+E' -> + T E' | ~
 T -> F T'
-T' -> * F T' | ε
+T' -> * F T' | ~
 F -> ( E ) | id`;
 
 function updateStatus(message, type = 'success') {
@@ -105,13 +105,43 @@ function renderLL1Table() {
   });
   elements.ll1Table.appendChild(createTableFromObject(header, rows));
 
+  // Display error analysis and corrected grammar if conflicts exist
+  const conflictContainer = document.createElement('div');
+  
   if (conflicts.length) {
-    elements.ll1Conflict.textContent = `LL(1) conflicts detected: ${conflicts.length}. This grammar is not LL(1).`;
-    elements.ll1Conflict.className = 'status-error';
+    const errorDiv = document.createElement('div');
+    errorDiv.className = 'status-error';
+    errorDiv.innerHTML = `<strong>⚠ ERROR IN GRAMMAR:</strong> LL(1) conflicts detected (${conflicts.length}).<br/>This grammar is AMBIGUOUS and NOT SUITABLE for LL(1) parsing.`;
+    conflictContainer.appendChild(errorDiv);
+    
+    // Show detailed conflicts
+    const detailsDiv = document.createElement('div');
+    detailsDiv.style.marginTop = '10px';
+    const conflictList = document.createElement('pre');
+    conflictList.textContent = `Conflicts found:\n${conflicts.map(c => 
+      `  Non-terminal: ${c.nonTerminal}, Terminal: ${c.terminal}\n` +
+      `    Rule 1: ${c.existing.production.lhs} → ${c.existing.production.rhs.join(' ')}\n` +
+      `    Rule 2: ${c.production.lhs} → ${c.production.rhs.join(' ')}`
+    ).join('\n')}`;
+    conflictList.style.fontSize = '12px';
+    conflictList.style.backgroundColor = '#fff3cd';
+    conflictList.style.padding = '10px';
+    conflictList.style.borderRadius = '4px';
+    detailsDiv.appendChild(conflictList);
+    conflictContainer.appendChild(detailsDiv);
+    
+    // Show corrected grammar
+    conflictContainer.appendChild(document.createElement('hr'));
+    const correctedDiv = generateCorrectedGrammar(appState.grammar);
+    conflictContainer.appendChild(correctedDiv);
   } else {
-    elements.ll1Conflict.textContent = 'LL(1) table generated successfully. No LL(1) conflicts detected.';
-    elements.ll1Conflict.className = 'status-success';
+    const successDiv = document.createElement('div');
+    successDiv.className = 'status-success';
+    successDiv.textContent = '✓ LL(1) table generated successfully. No LL(1) conflicts detected.';
+    conflictContainer.appendChild(successDiv);
   }
+  
+  elements.ll1Conflict.appendChild(conflictContainer);
 }
 
 function renderLR1Table() {
@@ -163,12 +193,145 @@ function renderLR1Table() {
   stateLines.forEach(node => elements.lr1States.appendChild(node));
 
   if (conflicts.length) {
-    elements.lr1Conflict.textContent = `LR(1) table conflicts detected: ${conflicts.length}. Shift/reduce or reduce/reduce conflicts may exist.`;
-    elements.lr1Conflict.className = 'status-error';
+    const conflictContainer = document.createElement('div');
+    const errorDiv = document.createElement('div');
+    errorDiv.className = 'status-error';
+    errorDiv.innerHTML = `<strong>⚠ ERROR IN GRAMMAR:</strong> LR(1) conflicts detected (${conflicts.length}).<br/>This grammar is AMBIGUOUS and NOT SUITABLE for standard LR(1) parsing.`;
+    conflictContainer.appendChild(errorDiv);
+    
+    // Show detailed conflict explanations
+    const explanations = explainLR1Conflicts(conflicts);
+    const detailsDiv = document.createElement('div');
+    detailsDiv.style.marginTop = '10px';
+    const conflictList = document.createElement('pre');
+    conflictList.textContent = explanations.map(exp => 
+      `State ${exp.state}, Lookahead '${exp.lookahead}' [${exp.type.toUpperCase()}]:\n` +
+      `  ${exp.explanation}\n` +
+      `  Suggestion: ${exp.suggestion}`
+    ).join('\n\n');
+    conflictList.style.fontSize = '12px';
+    conflictList.style.backgroundColor = '#ffeaea';
+    conflictList.style.padding = '10px';
+    conflictList.style.borderRadius = '4px';
+    conflictList.style.whiteSpace = 'pre-wrap';
+    detailsDiv.appendChild(conflictList);
+    conflictContainer.appendChild(detailsDiv);
+    
+    elements.lr1Conflict.appendChild(conflictContainer);
   } else {
-    elements.lr1Conflict.textContent = 'LR(1) table generated successfully. No conflicts detected.';
-    elements.lr1Conflict.className = 'status-success';
+    const successDiv = document.createElement('div');
+    successDiv.className = 'status-success';
+    successDiv.textContent = '✓ LR(1) table generated successfully. No conflicts detected.';
+    elements.lr1Conflict.appendChild(successDiv);
   }
+}
+
+/**
+ * Draw LR(1) canonical collection as a graph visualization
+ * @param {Array} states - Array of LR(1) item sets from constructLR1States
+ * @param {Object} transitions - Transition object from constructLR1States
+ */
+function drawLR1Graph(states, transitions) {
+  if (!states || states.length === 0) {
+    return;
+  }
+
+  // Convert states to nodes
+  const nodes = states.map((_, index) => ({
+    data: { id: String(index), label: `State ${index}` }
+  }));
+
+  // Convert transitions to edges (filter out epsilon transitions)
+  const edgesSet = new Set();
+  const edges = [];
+  
+  for (const [key, targetState] of Object.entries(transitions)) {
+    const [sourceState, symbol] = key.split(',');
+    
+    // Skip epsilon (~) transitions - they are represented as reduce actions, not state transitions
+    if (symbol === '~') {
+      continue;
+    }
+    
+    const edgeId = `${sourceState}-${symbol}-${targetState}`;
+    
+    if (!edgesSet.has(edgeId)) {
+      edges.push({
+        data: {
+          id: edgeId,
+          source: sourceState,
+          target: String(targetState),
+          label: symbol
+        }
+      });
+      edgesSet.add(edgeId);
+    }
+  }
+
+  // Initialize Cytoscape graph
+  const cy = cytoscape({
+    container: document.getElementById('cy'),
+    elements: [...nodes, ...edges],
+    style: [
+      {
+        selector: 'node',
+        style: {
+          'content': 'data(label)',
+          'background-color': '#2563eb',
+          'text-valign': 'center',
+          'text-halign': 'center',
+          'color': '#fff',
+          'font-size': '13px',
+          'font-weight': 'bold',
+          'width': '50px',
+          'height': '50px',
+          'border-width': '2px',
+          'border-color': '#1e40af'
+        }
+      },
+      {
+        selector: 'node:hover',
+        style: {
+          'background-color': '#1e40af',
+          'cursor': 'pointer'
+        }
+      },
+      {
+        selector: 'edge',
+        style: {
+          'source-arrow-shape': 'triangle',
+          'source-arrow-color': '#666',
+          'line-color': '#ccc',
+          'target-arrow-color': '#666',
+          'arrow-scale': 1.2,
+          'width': '2px',
+          'content': 'data(label)',
+          'text-background-color': '#fff',
+          'text-background-padding': '2px',
+          'text-background-opacity': 0.8,
+          'font-size': '11px',
+          'color': '#666',
+          'font-weight': 'bold',
+          'text-valign': 'center',
+          'curve-style': 'bezier'
+        }
+      }
+    ],
+    layout: {
+      name: 'breadthfirst',
+      directed: true,
+      roots: ['0'],
+      spacingFactor: 1.5
+    },
+    userZoomingEnabled: true,
+    userPanningEnabled: true
+  });
+
+  // Fit graph to view
+  cy.fit();
+
+  // Show graph container
+  document.getElementById('graphContainer').style.display = 'block';
 }
 
 function renderTrace() {
@@ -198,6 +361,145 @@ function switchTab(tabId) {
   });
 }
 
+function formatProductionsList(productionsList) {
+  const grouped = {};
+  for (const prod of productionsList) {
+    if (!grouped[prod.lhs]) grouped[prod.lhs] = [];
+    grouped[prod.lhs].push(prod.rhs.join(' '));
+  }
+  const lines = [];
+  for (const [lhs, rhsList] of Object.entries(grouped)) {
+    lines.push(`${lhs} -> ${rhsList.join(' | ')}`);
+  }
+  return lines.join('\n');
+}
+
+function analyzeGrammarErrors(grammar) {
+  const errors = [];
+  const warnings = [];
+  
+  // Check for left recursion
+  const leftRecursions = detectLeftRecursion(grammar);
+  if (leftRecursions.length > 0) {
+    errors.push({
+      type: 'LEFT RECURSION ERROR',
+      description: `Grammar has direct left recursion in ${leftRecursions.length} rule(s):`,
+      details: leftRecursions.map(lr => `  • ${lr.production}`).join('\n'),
+      severity: 'error'
+    });
+  }
+  
+  // Check for left factoring issues
+  const leftFactoringIssues = detectLeftFactoring(grammar);
+  if (leftFactoringIssues.length > 0) {
+    const issues = leftFactoringIssues.map(lf => 
+      `  • ${lf.nonTerminal}: Common prefix "${lf.commonPrefix}" in [${lf.productions.join(', ')}]`
+    ).join('\n');
+    errors.push({
+      type: 'LEFT FACTORING WARNING',
+      description: `Grammar lacks left factoring in ${leftFactoringIssues.length} rule(s):`,
+      details: issues,
+      severity: 'warning'
+    });
+  }
+  
+  return errors;
+}
+
+function displayGrammarErrors(grammar) {
+  const errorContainer = document.createElement('div');
+  errorContainer.className = 'error-analysis-container';
+  
+  const errors = analyzeGrammarErrors(grammar);
+  
+  if (errors.length === 0) {
+    const successDiv = document.createElement('div');
+    successDiv.className = 'status-success';
+    successDiv.innerHTML = '<strong>✓ Grammar Analysis:</strong> No direct left recursion or obvious left factoring issues detected.';
+    errorContainer.appendChild(successDiv);
+  } else {
+    errors.forEach(error => {
+      const errorDiv = document.createElement('div');
+      errorDiv.className = error.severity === 'error' ? 'status-error' : 'status-warning';
+      errorDiv.innerHTML = `
+        <strong>${error.type}:</strong><br/>
+        ${error.description}<br/>
+        <pre>${error.details}</pre>
+      `;
+      errorContainer.appendChild(errorDiv);
+    });
+  }
+  
+  return errorContainer;
+}
+
+function generateCorrectedGrammar(grammar) {
+  const container = document.createElement('div');
+  container.className = 'corrected-grammar-container';
+  
+  // Use the new suggestFixesLL1 function for comprehensive fixes
+  const fixSuggestion = suggestFixesLL1(grammar);
+  
+  if (!fixSuggestion.isModified) {
+    const msg = document.createElement('div');
+    msg.className = 'status-success';
+    msg.textContent = '✓ Grammar is already error-free! No transformations needed.';
+    container.appendChild(msg);
+    return container;
+  }
+  
+  // Display title
+  const title = document.createElement('h4');
+  title.textContent = 'Corrected Grammar (Error-Free):';
+  container.appendChild(title);
+  
+  // Display transformation steps
+  const stepsDiv = document.createElement('div');
+  stepsDiv.className = 'status-success';
+  stepsDiv.style.marginBottom = '10px';
+  
+  const stepsList = fixSuggestion.steps
+    .filter(step => step.type === 'transformation' || step.type === 'result')
+    .map(step => `<strong>${step.name}:</strong> ${step.description}`)
+    .join('<br/>');
+  
+  stepsDiv.innerHTML = `<strong>Transformations Applied:</strong><br/>${stepsList}`;
+  stepsDiv.style.padding = '10px';
+  stepsDiv.style.borderRadius = '4px';
+  stepsDiv.style.backgroundColor = '#e8f5e9';
+  stepsDiv.style.border = '1px solid #4caf50';
+  stepsDiv.style.whiteSpace = 'pre-wrap';
+  container.appendChild(stepsDiv);
+  
+  // Display corrected grammar
+  const grammarText = document.createElement('pre');
+  grammarText.className = 'corrected-grammar-text';
+  grammarText.textContent = formatProductionsList(fixSuggestion.finalGrammar.productionsList);
+  grammarText.style.backgroundColor = '#f0f0f0';
+  grammarText.style.padding = '12px';
+  grammarText.style.borderRadius = '4px';
+  grammarText.style.overflow = 'auto';
+  grammarText.style.marginTop = '10px';
+  container.appendChild(grammarText);
+  
+  // Display copy button
+  const copyBtn = document.createElement('button');
+  copyBtn.textContent = 'Copy Corrected Grammar';
+  copyBtn.style.marginTop = '10px';
+  copyBtn.style.padding = '8px 12px';
+  copyBtn.style.cursor = 'pointer';
+  copyBtn.addEventListener('click', () => {
+    const text = formatProductionsList(fixSuggestion.finalGrammar.productionsList);
+    navigator.clipboard.writeText(text).then(() => {
+      copyBtn.textContent = 'Copied!';
+      setTimeout(() => copyBtn.textContent = 'Copy Corrected Grammar', 2000);
+    });
+  });
+  container.appendChild(copyBtn);
+  
+  return container;
+}
+
 function runGrammarAnalysis() {
   const text = elements.grammarInput.value;
   if (!text.trim()) {
@@ -206,22 +508,56 @@ function runGrammarAnalysis() {
   }
   try {
     const grammar = parseGrammar(text);
+    
     const firstSets = computeFirst(grammar);
     const followSets = computeFollow(grammar, firstSets);
+    
+    // Perform LL(1) analysis
+    const ll1Analysis = analyzeGrammarLL1(grammar, firstSets, followSets);
     const ll1 = buildLL1Table(grammar, firstSets, followSets);
+    
+    // Perform LR(1) analysis
     const lr1 = buildLR1Table(grammar);
+    const lr1Analysis = analyzeGrammarLR1(grammar);
+    
+    // NEW: Get LR(1) states and transitions for graph visualization
+    const { states: lr1States, transitions: lr1Transitions } = constructLR1States(grammar, firstSets);
+    
+    // Store analysis results in appState
     appState.grammar = grammar;
     appState.firstSets = firstSets;
     appState.followSets = followSets;
     appState.ll1 = ll1;
+    appState.ll1Analysis = ll1Analysis;
     appState.lr1 = lr1;
+    appState.lr1Analysis = lr1Analysis;
     appState.trace = [];
     appState.traceIndex = 0;
+    
     renderSets(elements.firstTables, firstSets);
     renderSets(elements.followTables, followSets);
     renderLL1Table();
     renderLR1Table();
-    updateStatus('Grammar parsed and tables computed successfully.');
+    
+    // NEW: Draw LR(1) graph visualization
+    drawLR1Graph(lr1States, lr1Transitions);
+    
+    // Show comprehensive status
+    if (ll1Analysis.hasIssues) {
+      const summary = ll1Analysis.summary;
+      updateStatus(
+        `⚠ Grammar Analysis:\n` +
+        `Left Recursion: ${summary.leftRecursionCount}\n` +
+        `Left Factoring Issues: ${summary.leftFactoringCount}\n` +
+        `LL(1) Conflicts: ${summary.conflictCount}\n` +
+        `See suggested grammar below.`,
+        'error'
+      );
+    } else if (ll1.conflicts.length > 0) {
+      updateStatus(`⚠ Grammar has LL(1) conflicts. See corrected grammar below.`, 'error');
+    } else {
+      updateStatus('✓ Grammar parsed successfully. No LL(1) conflicts detected.', 'success');
+    }
   } catch (error) {
     updateStatus(error.message || 'Failed to parse grammar.', 'error');
   }
@@ -233,18 +569,18 @@ function runLL1Simulation() {
     return;
   }
   const inputText = elements.inputString.value;
-  const tokens = tokenizeInput(inputText);
-  if (tokens.length === 0) {
-    updateStatus('Enter a string to parse for LL(1).', 'error');
-    return;
-  }
-  const { trace, error } = parseLL1(appState.grammar, appState.ll1.table, tokens);
+  const tokens = tokenizeInput(inputText, appState.grammar);
+  const { trace, error, errorDetails } = parseLL1(appState.grammar, appState.ll1.table, tokens);
   appState.trace = trace;
   appState.traceIndex = 0;
   appState.lastMode = 'LL(1)';
   renderTrace();
   if (error) {
-    updateStatus(`LL(1) parse error: ${error}`, 'error');
+    if (errorDetails) {
+      updateStatus(`LL(1) parse error: ${errorDetails.message}\nReason: ${errorDetails.reason}\nSuggestion: ${errorDetails.suggestion}`, 'error');
+    } else {
+      updateStatus(`LL(1) parse error: ${error}`, 'error');
+    }
   } else {
     updateStatus('LL(1) simulation ready. Use Next Step to advance.');
   }
@@ -257,11 +593,7 @@ function runLR1Simulation() {
     return;
   }
   const inputText = elements.inputString.value;
-  const tokens = tokenizeInput(inputText);
-  if (tokens.length === 0) {
-    updateStatus('Enter a string to parse for LR(1).', 'error');
-    return;
-  }
+  const tokens = tokenizeInput(inputText, appState.grammar);
   const { trace, error } = parseLR1(appState.grammar, appState.lr1, tokens);
   appState.trace = trace;
   appState.traceIndex = 0;
